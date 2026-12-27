@@ -86,9 +86,9 @@ end
 -- [2] GLOBAL CONFIG
 -- ==============================================================================
 local Config = {
-    -- ระบบป้องกันแอดมิน (เปิดใช้งานอัตโนมัติทันทีที่รัน)
+    -- ระบบป้องกันแอดมิน
     AntiAdminEnabled = true,
-    AntiAdminAction = "Kick", -- "Kick" (เตะออกทันที) หรือ "ServerHop" (ย้ายเซิร์ฟหนี)
+    AntiAdminAction = "Kick", -- "Kick" หรือ "ServerHop"
 
     -- ระบบ Aimbot
     AimlockEnabled = false,
@@ -109,8 +109,6 @@ local Config = {
     LockScientists = true,
     WallCheck = false,
     TeamCheck = false,
-
-    -- ระบบเช็คของผู้เล่นที่ล็อคเป้า (Target Inspector)
     ShowTargetInventory = true,
 
     -- ปุ่มลัดคีย์บอร์ด
@@ -144,20 +142,20 @@ local Config = {
     ShowCrateContents = true,
     AutoFetchStorage = false,
 
-    -- ระบบ ESP
+    -- ESP คน & ฐานบ้าน
     ESP_Players = false,
     ESP_Scientists = false,
     ESP_Sleepers = false,
     ESP_BodyBags = false,
     ESP_TC = false,
     ESP_BaseOwner = false,
-    ESP_Traps = false,
+    ESP_Traps = false,       -- Shotgun Trap, Flame Turret, Auto Turret
+    ESP_Doors = false,       -- ประตูทุกชนิด + สถานะล็อก
+    ESP_Electrical = false,  -- Wind Turbine, Solar Panel, Battery
 
-    ESP_StoneOre = false,
-    ESP_MetalOre = false,
-    ESP_SulfurOre = false,
-    ESP_GrassCloth = false,
-
+    -- ESP ยานพาหนะ & ของดรอป
+    ESP_Motorcycle = false,
+    ESP_Boats = false,
     ESP_Storage = false,
     ESP_OnlyUnlockedStorage = false,
     ESP_LootCrates = false,
@@ -165,6 +163,13 @@ local Config = {
     ESP_Barrels = false,
     ESP_FuelBarrels = false,
     ESP_DroppedItems = false,
+
+    -- ESP ฟาร์ม & แร่/สัตว์
+    ESP_StoneOre = false,
+    ESP_MetalOre = false,
+    ESP_SulfurOre = false,
+    ESP_GrassCloth = false,
+    ESP_Animals = false,
 
     PlayerRenderDistance = 1200,
     WorldRenderDistance = 650,
@@ -179,7 +184,7 @@ local CachedScientists = {}
 local CachedNearestSpark = nil
 
 -- ==============================================================================
--- [2.5] ANTI-ADMIN DETECTOR (ตรวจจับแอดมิน WaveScripts & mkrejd พร้อมหนีทันที)
+-- [2.5] ANTI-ADMIN DETECTOR
 -- ==============================================================================
 local AdminBlacklist = {
     ["wavescripts"] = true,
@@ -255,7 +260,7 @@ task.spawn(function()
 end)
 
 -- ==============================================================================
--- [3] FULLBRIGHT, TERRAIN GRASS & SETAMBIENT BLOCKER (ทำงานเบื้องหลัง)
+-- [3] FULLBRIGHT, TERRAIN GRASS & SETAMBIENT BLOCKER
 -- ==============================================================================
 local SetAmbientRemote = nil
 
@@ -373,7 +378,7 @@ AddConnection(Lighting.Changed:Connect(function()
 end))
 
 -- ==============================================================================
--- [4] LOAD GAME MODULES, REMOTES & NO RECOIL HOOK (ทำงานเบื้องหลัง)
+-- [4] LOAD GAME MODULES, REMOTES & NO RECOIL HOOK
 -- ==============================================================================
 local GameItemData = nil
 local GameAmmoTypes = nil
@@ -433,8 +438,10 @@ local ValuableItemsMap = {
     ["High Quality Metal Ore"] = true, ["High Quality Metal Bar"] = true,
     ["Sulfur Ore"] = true, ["Sulfur"] = true, ["Gunpowder"] = true, ["Fuel"] = true,
     ["Diesel Fuel"] = true, ["C4"] = true, ["Dynamite"] = true, ["Supply Signal"] = true,
-    ["Medical Syringe"] = true, ["Bandage"] = true, ["Jackhammer"] = true,
+    ["Medical Syringe"] = true, ["Large Medkit"] = true, ["Bandage"] = true,
+    ["Jackhammer"] = true, ["Chainsaw"] = true, ["Crossbow"] = true,
     ["Red Keycard"] = true, ["Blue Keycard"] = true, ["Green Keycard"] = true,
+    ["CCTV Camera"] = true, ["Laptop"] = true, ["Tech Trash"] = true,
 }
 
 local function ShouldLootItem(itemName)
@@ -443,7 +450,7 @@ local function ShouldLootItem(itemName)
     if ValuableItemsMap[itemName] then return true end
     if GameItemData and GameItemData[itemName] then
         local t = GameItemData[itemName].Type
-        if t == "Gun" or t == "Ammo" or t == "Component" or t == "Attachment" or t == "Clothes" then
+        if t == "Gun" or t == "Ammo" or t == "Component" or t == "Attachment" or t == "Clothes" or t == "Backpack" then
             return true
         end
     end
@@ -467,9 +474,11 @@ local ArmorKeywords = {
     ["Hazmat"] = 30,
     ["Road Sign Jacket"] = 20,
     ["Road Sign Kilt"] = 20,
+    ["Night Vision Goggles"] = 20,
     ["Wood Armor Helmet"] = 15,
     ["Wood Chestplate"] = 10,
     ["Wood Armor Pants"] = 10,
+    ["Christmas Hat"] = 5,
 }
 
 local MiningTools = {
@@ -519,6 +528,7 @@ local function IsGameMenuOpen()
     return false
 end
 
+-- อ้างอิงค่าจริงจาก ItemData (ปรับจูนพิเศษเฉพาะ Crossbow)
 local function GetCurrentWeaponBallistics()
     local defaultSpeed = 750
     local defaultGravity = 19.6
@@ -544,8 +554,13 @@ local function GetCurrentWeaponBallistics()
         end
     end
 
+    -- จูนเฉพาะหน้าไม้ (Crossbow) ตามค่าจริงใน ItemData: BulletSpeed = 230, BulletGravity = 45
+    if weaponName and (weaponName == "Crossbow" or string.find(weaponName, "^Crossbow")) then
+        return 230, 45, true
+    end
+
     if not weaponName or not GameItemData or not GameItemData[weaponName] then
-        return defaultSpeed, defaultGravity
+        return defaultSpeed, defaultGravity, false
     end
 
     local data = GameItemData[weaponName]
@@ -559,7 +574,7 @@ local function GetCurrentWeaponBallistics()
         end
     end
 
-    return speed, grav
+    return speed, grav, false
 end
 
 -- ==============================================================================
@@ -765,7 +780,7 @@ local function BuildContainerItemsSummary(containerObj, distToPlayer)
 end
 
 -- ==============================================================================
--- [6] STABLE VELOCITY TRACKER & BALLISTICS PREDICTION
+-- [6] STABLE VELOCITY TRACKER & BALLISTICS PREDICTION (Crossbow Tuned)
 -- ==============================================================================
 local VelocityTracker = {}
 
@@ -829,10 +844,32 @@ local function CalculatePredictedAimPosition(targetPart, targetModel)
 
     local camPos = Camera.CFrame.Position
     local distance = (basePos - camPos).Magnitude
-    local bulletSpeed, bulletGravity = GetCurrentWeaponBallistics()
+    local bulletSpeed, bulletGravity, isCrossbow = GetCurrentWeaponBallistics()
     bulletSpeed = math.max(bulletSpeed, 80)
 
     local timeToHit = distance / bulletSpeed
+
+    if isCrossbow then
+        -- จูนพิเศษเฉพาะ Crossbow: คำนวณเวลาลูกธนูตกถึงเป้าแบบ 2 รอบ + รองรับการย้อยสูง
+        local leadVel = Vector3.new(velocity.X, velocity.Y * 0.35, velocity.Z)
+        for _ = 1, 2 do
+            local futurePos = basePos + leadVel * timeToHit
+            local dropY = 0.5 * bulletGravity * (timeToHit ^ 2)
+            local aimPoint = futurePos + Vector3.new(0, math.clamp(dropY, 0, 85), 0)
+            timeToHit = (aimPoint - camPos).Magnitude / bulletSpeed
+        end
+
+        local horizontalLead = Vector3.new(velocity.X, 0, velocity.Z) * (timeToHit * Config.PredictionMultiplier)
+        local verticalLead = Vector3.new(0, velocity.Y * 0.35 * timeToHit * Config.PredictionMultiplier, 0)
+        local dropOffset = Vector3.zero
+        if Config.BulletDropCompensation and distance > 15 then
+            local dropY = 0.5 * bulletGravity * (timeToHit ^ 2)
+            dropOffset = Vector3.new(0, math.clamp(dropY, 0, 85), 0)
+        end
+        return basePos + horizontalLead + verticalLead + dropOffset
+    end
+
+    -- อาวุธอื่นๆ คงลอจิกเดิมทุกอย่าง
     local futurePos1 = basePos + Vector3.new(velocity.X, velocity.Y * 0.25, velocity.Z) * timeToHit
     timeToHit = (futurePos1 - camPos).Magnitude / bulletSpeed
 
@@ -1019,14 +1056,10 @@ StatusHUD.Text = ""
 StatusHUD.Visible = false
 StatusHUD.Parent = OverlayGui
 
-local HUDCorner = Instance.new("UICorner")
-HUDCorner.CornerRadius = UDim.new(0, 8)
-HUDCorner.Parent = StatusHUD
-
-local HUDStroke = Instance.new("UIStroke")
+Instance.new("UICorner", StatusHUD).CornerRadius = UDim.new(0, 8)
+local HUDStroke = Instance.new("UIStroke", StatusHUD)
 HUDStroke.Color = Color3.fromRGB(110, 110, 124)
 HUDStroke.Thickness = 1.2
-HUDStroke.Parent = StatusHUD
 
 local TargetInspectorFrame = Instance.new("Frame")
 TargetInspectorFrame.Name = "TargetInspectorFrame"
@@ -1037,14 +1070,10 @@ TargetInspectorFrame.BackgroundTransparency = 0.16
 TargetInspectorFrame.Visible = false
 TargetInspectorFrame.Parent = OverlayGui
 
-local InspCorner = Instance.new("UICorner")
-InspCorner.CornerRadius = UDim.new(0, 10)
-InspCorner.Parent = TargetInspectorFrame
-
-local InspStroke = Instance.new("UIStroke")
+Instance.new("UICorner", TargetInspectorFrame).CornerRadius = UDim.new(0, 10)
+local InspStroke = Instance.new("UIStroke", TargetInspectorFrame)
 InspStroke.Color = Color3.fromRGB(220, 220, 230)
 InspStroke.Thickness = 1.3
-InspStroke.Parent = TargetInspectorFrame
 
 local InspTitle = Instance.new("TextLabel")
 InspTitle.Size = UDim2.new(1, -16, 0, 24)
@@ -1079,15 +1108,11 @@ FOVCircleFrame.BackgroundTransparency = 1
 FOVCircleFrame.Visible = false
 FOVCircleFrame.Parent = OverlayGui
 
-local FOVCorner = Instance.new("UICorner")
-FOVCorner.CornerRadius = UDim.new(1, 0)
-FOVCorner.Parent = FOVCircleFrame
-
-local FOVStroke = Instance.new("UIStroke")
+Instance.new("UICorner", FOVCircleFrame).CornerRadius = UDim.new(1, 0)
+local FOVStroke = Instance.new("UIStroke", FOVCircleFrame)
 FOVStroke.Color = Color3.fromRGB(255, 255, 255)
 FOVStroke.Thickness = 1.5
 FOVStroke.Transparency = 0.2
-FOVStroke.Parent = FOVCircleFrame
 
 local PredictionDot = Instance.new("Frame")
 PredictionDot.Name = "PredictionDot"
@@ -1097,10 +1122,7 @@ PredictionDot.BackgroundColor3 = Color3.fromRGB(0, 255, 120)
 PredictionDot.BorderSizePixel = 0
 PredictionDot.Visible = false
 PredictionDot.Parent = OverlayGui
-
-local PredCorner = Instance.new("UICorner")
-PredCorner.CornerRadius = UDim.new(1, 0)
-PredCorner.Parent = PredictionDot
+Instance.new("UICorner", PredictionDot).CornerRadius = UDim.new(1, 0)
 
 local TargetLine = Instance.new("Frame")
 TargetLine.Name = "TargetLine"
@@ -1400,7 +1422,7 @@ end
 RunService:BindToRenderStep("VectraAimbotEngine", Enum.RenderPriority.Last.Value + 10, UpdateAimbotStep)
 
 -- ==============================================================================
--- [10] SHALLOW NON-BLOCKING WORLD INDEXER & AUTO-LOOT VACUUM
+-- [10] WORLD INDEXER & AUTO-LOOT VACUUM
 -- ==============================================================================
 local UserIdNameCache = {}
 
@@ -1487,6 +1509,15 @@ local function GetSleeperInfo(obj)
     return false, nil
 end
 
+local function IsAnimalModel(obj)
+    if typeof(obj) ~= "Instance" or not obj:IsA("Model") then return false, nil end
+    local lowerName = string.lower(obj.Name)
+    if string.find(lowerName, "bear") then return true, "หมี (Bear)" end
+    if string.find(lowerName, "wolf") then return true, "หมาป่า (Wolf)" end
+    if string.find(lowerName, "boar") then return true, "หมูป่า (Boar)" end
+    return false, nil
+end
+
 local function IsScientistBot(obj)
     if typeof(obj) ~= "Instance" or not obj:IsA("Model") then return false, nil end
     if obj == GetLocalCharacter() or obj.Name == "Viewmodel" or obj.Name == "StarterCharacter" then return false, nil end
@@ -1515,7 +1546,7 @@ local function GetTargetPart(model)
         if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
             return model.PrimaryPart
         end
-        for _, partName in ipairs({ "HumanoidRootPart", "Head", "Hitbox", "Core", "Top" }) do
+        for _, partName in ipairs({ "HumanoidRootPart", "Head", "Hitbox", "Core", "Top", "DriverPad" }) do
             local candidate = model:FindFirstChild(partName)
             if candidate and candidate:IsA("BasePart") then
                 return candidate
@@ -1534,20 +1565,46 @@ local function IsObjectAlive(obj)
     return true
 end
 
+-- อัปเดตตาราง Deployables จาก ItemData ใหม่ทั้งหมด
 local StorageTypes = {
     ["Wooden Crate"] = "กล่องไม้",
+    ["Small Wooden Box"] = "กล่องไม้เล็ก",
     ["Drop Stash"] = "กระเป๋าซ่อนของ",
     ["Furnace"] = "เตาเผาเล็ก",
     ["Large Furnace"] = "เตาเผาใหญ่",
+    ["Electric Furnace"] = "เตาเผาไฟฟ้า",
     ["Workbench"] = "โต๊ะคราฟต์ Lv.1",
     ["Workbench Level 2"] = "โต๊ะคราฟต์ Lv.2",
     ["Research Table"] = "โต๊ะวิจัย",
     ["Repair Bench"] = "โต๊ะซ่อมของ",
+    ["Mixing Table"] = "โต๊ะผสมของ",
+    ["Vending Machine"] = "ตู้ขายของ (Vending)",
+    ["Recycler"] = "เครื่องรีไซเคิล (Recycler)",
 }
 
+-- รวมป้อมปืนใหม่ (Auto Turret) เข้ากับกับดัก
 local TrapTypes = {
-    ["Shotgun Trap"] = true,
-    ["Flame Turret"] = true,
+    ["Shotgun Trap"] = "กับดักลูกซอง (Shotgun Trap)",
+    ["Flame Turret"] = "ป้อมไฟ (Flame Turret)",
+    ["Auto Turret"] = "ป้อมปืนกล (Auto Turret)",
+}
+
+local DoorTypes = {
+    ["Wooden Door"] = "ประตูไม้",
+    ["Metal Door"] = "ประตูเหล็ก",
+    ["Armored Door"] = "ประตูเกราะ",
+    ["Wooden Double Door"] = "ประตูไม้คู่",
+    ["Metal Double Door"] = "ประตูเหล็กคู่",
+    ["Armored Double Door"] = "ประตูเกราะคู่",
+    ["Garage Door"] = "ประตูโรงรถ",
+}
+
+local ElectricalTypes = {
+    ["Wind Turbine"] = "กังหันลม (Wind Turbine)",
+    ["Solar Panel"] = "โซลาร์เซลล์ (Solar Panel)",
+    ["Small Battery"] = "แบตเล็ก (Small Battery)",
+    ["Medium Battery"] = "แบตกลาง (Medium Battery)",
+    ["Large Battery"] = "แบตใหญ่ (Large Battery)",
 }
 
 local LootCrateNames = {
@@ -1601,6 +1658,9 @@ local IgnoredMonumentBuildingNames = {
     ["Bunker Alpha"] = true,
     ["Arctic Base"] = true,
     ["Oilrig"] = true,
+    ["Supply Depot"] = true,
+    ["Airfield"] = true,
+    ["Launch Site"] = true,
 }
 
 local function CleanObjectName(rawName)
@@ -1621,6 +1681,8 @@ local function IsInterestingModel(obj)
         or FuelBarrelNames[raw] or FuelBarrelNames[clean]
         or BarrelNames[raw] or BarrelNames[clean]
         or GrassAndClothKeywords[raw] or GrassAndClothKeywords[clean]
+        or StorageTypes[raw] or StorageTypes[clean]
+        or raw == "Motorcycle" or clean == "Motorcycle"
         or obj:FindFirstChild("ItemName")
         or obj:FindFirstChild("HumanoidRootPart")
         or string.find(string.lower(raw), "scientist")
@@ -1666,6 +1728,15 @@ end)
 local VisibleTrackedObjects = {}
 local PickupCandidates = {}
 local NearbyContainerCandidates = {}
+
+local function GetHealthSuffix(obj)
+    local hpVal = obj:FindFirstChild("Health")
+    local hpNum = (hpVal and hpVal:IsA("ValueBase")) and tonumber(hpVal.Value) or nil
+    if hpNum then
+        return string.format(" (%d HP)", math.floor(hpNum))
+    end
+    return ""
+end
 
 local function ProcessWorldModel(obj, refPos, rawList, newScientists, newPickups, newContainers, seenSet)
     if not obj or seenSet[obj] or not obj.Parent or not obj:IsA("Model") then return end
@@ -1714,6 +1785,34 @@ local function ProcessWorldModel(obj, refPos, rawList, newScientists, newPickups
 
     local rawName = obj.Name
     local cleanName = CleanObjectName(rawName)
+
+    -- ESP มอเตอร์ไซค์ (กรณีวางไว้นอกโฟลเดอร์ Deployables)
+    if (rawName == "Motorcycle" or cleanName == "Motorcycle") and Config.ESP_Motorcycle then
+        seenSet[obj] = true
+        if dist <= Config.WorldRenderDistance then
+            table.insert(rawList, {
+                Key = obj, Part = part, Category = "Vehicle", Dist = dist,
+                Title = "[มอเตอร์ไซค์]" .. GetHealthSuffix(obj),
+                CachedSub = "",
+                Color = Color3.fromRGB(0, 210, 255)
+            })
+        end
+        return
+    end
+
+    -- ESP เรือ (กรณีอยู่นอก BoatSpawns)
+    if (rawName == "Boat" or rawName == "Escape Boat") and Config.ESP_Boats then
+        seenSet[obj] = true
+        if dist <= Config.WorldRenderDistance then
+            table.insert(rawList, {
+                Key = obj, Part = part, Category = "Vehicle", Dist = dist,
+                Title = "[" .. rawName .. "]" .. GetHealthSuffix(obj),
+                CachedSub = "",
+                Color = Color3.fromRGB(90, 180, 255)
+            })
+        end
+        return
+    end
 
     local milLabel = MilitaryCrateNames[rawName] or MilitaryCrateNames[cleanName]
     if milLabel then
@@ -1789,6 +1888,35 @@ local function ProcessWorldModel(obj, refPos, rawList, newScientists, newPickups
         return
     end
 
+    if rawName == "Recycler" and Config.ESP_Storage then
+        if dist <= Config.WorldRenderDistance then
+            seenSet[obj] = true
+            table.insert(rawList, {
+                Key = obj, Part = part, Category = "Storage", Dist = dist,
+                Title = "[เครื่องรีไซเคิล (Recycler)]", CachedSub = "",
+                Color = Color3.fromRGB(130, 230, 255)
+            })
+        end
+        return
+    end
+
+    if Config.ESP_Animals then
+        local isAni, aniLabel = IsAnimalModel(obj)
+        if isAni and GetCharacterHealth(obj) > 0 then
+            seenSet[obj] = true
+            if dist <= Config.WorldRenderDistance then
+                local hp = math.floor(GetCharacterHealth(obj))
+                table.insert(rawList, {
+                    Key = obj, Part = part, Category = "Animal", Dist = dist,
+                    Title = string.format("[%s] [%d HP]", aniLabel, hp),
+                    CachedSub = "",
+                    Color = Color3.fromRGB(255, 170, 90)
+                })
+            end
+            return
+        end
+    end
+
     if Config.ESP_Scientists or Config.LockScientists then
         local isSci, sciName = IsScientistBot(obj)
         if isSci then
@@ -1845,13 +1973,40 @@ task.spawn(function()
             end
 
             local AnyDeployableESP = Config.ESP_TC or Config.ESP_BaseOwner or Config.ESP_Storage
-                or Config.ESP_Traps or Config.ESP_Sleepers or Config.ESP_BodyBags or Config.ESP_LootCrates
+                or Config.ESP_Traps or Config.ESP_Doors or Config.ESP_Electrical
+                or Config.ESP_Sleepers or Config.ESP_BodyBags or Config.ESP_LootCrates
+                or Config.ESP_Motorcycle or Config.ESP_Boats
                 or Config.AutoLootNearbyContainers
 
             local AnyWorldScanESP = Config.ESP_Scientists or Config.LockScientists or Config.ESP_Sleepers
                 or Config.ESP_GrassCloth or Config.ESP_DroppedItems or Config.ESP_LootCrates
                 or Config.ESP_MilitaryCrates or Config.ESP_Barrels or Config.ESP_FuelBarrels
+                or Config.ESP_Motorcycle or Config.ESP_Boats or Config.ESP_Animals or Config.ESP_Storage
                 or Config.AutoPickupEnabled or Config.AutoLootNearbyContainers
+
+            -- สแกนเรือใน workspace.BoatSpawns โดยตรง
+            if Config.ESP_Boats then
+                local boatSpawns = workspace:FindFirstChild("BoatSpawns")
+                if boatSpawns then
+                    for _, boat in ipairs(boatSpawns:GetChildren()) do
+                        if boat:IsA("Model") and not seenSet[boat] and IsObjectAlive(boat) then
+                            local part = GetTargetPart(boat)
+                            if part then
+                                local dist = (part.Position - refPos).Magnitude
+                                if dist <= Config.WorldRenderDistance then
+                                    seenSet[boat] = true
+                                    table.insert(rawList, {
+                                        Key = boat, Part = part, Category = "Vehicle", Dist = dist,
+                                        Title = "[" .. boat.Name .. "]" .. GetHealthSuffix(boat),
+                                        CachedSub = "",
+                                        Color = Color3.fromRGB(90, 180, 255)
+                                    })
+                                end
+                            end
+                        end
+                    end
+                end
+            end
 
             if AnyDeployableESP then
                 local pbs = workspace:FindFirstChild("PlayerBuiltStructures")
@@ -1873,22 +2028,57 @@ task.spawn(function()
                                 if obj.Name == "Base Claim" and Config.ESP_TC then
                                     local ownerStr = GetBaseOwnerNames(obj)
                                     local lockStatus = locked and "[ล็อก]" or "[ไม่ล็อก]"
-                                    local hpVal = obj:FindFirstChild("Health")
-                                    local hpNum = (hpVal and hpVal:IsA("ValueBase")) and tonumber(hpVal.Value) or nil
-                                    local hpTxt = hpNum and string.format(" (%d HP)", math.floor(hpNum)) or ""
                                     table.insert(rawList, {
                                         Key = obj, Part = part, Category = "TC", Dist = dist,
-                                        Title = string.format("[ตู้ TC ฐานบ้าน] %s%s\nเจ้าของ: %s", lockStatus, hpTxt, ownerStr),
+                                        Title = string.format("[ตู้ TC ฐานบ้าน] %s%s\nเจ้าของ: %s", lockStatus, GetHealthSuffix(obj), ownerStr),
                                         CachedSub = (dist <= 220) and BuildContainerItemsSummary(obj, dist) or "",
                                         Color = Color3.fromRGB(255, 85, 255)
                                     })
-                                elseif obj.Name == "Sleeping Bag" and Config.ESP_BaseOwner then
+                                elseif obj.Name == "Motorcycle" and Config.ESP_Motorcycle then
+                                    table.insert(rawList, {
+                                        Key = obj, Part = part, Category = "Vehicle", Dist = dist,
+                                        Title = "[มอเตอร์ไซค์]" .. GetHealthSuffix(obj),
+                                        CachedSub = "",
+                                        Color = Color3.fromRGB(0, 210, 255)
+                                    })
+                                elseif (obj.Name == "Boat" or obj.Name == "Escape Boat") and Config.ESP_Boats then
+                                    table.insert(rawList, {
+                                        Key = obj, Part = part, Category = "Vehicle", Dist = dist,
+                                        Title = "[" .. obj.Name .. "]" .. GetHealthSuffix(obj),
+                                        CachedSub = "",
+                                        Color = Color3.fromRGB(90, 180, 255)
+                                    })
+                                elseif (obj.Name == "Sleeping Bag" or obj.Name == "Bed") and Config.ESP_BaseOwner then
+                                    local label = (obj.Name == "Bed") and "เตียง (Bed)" or "ถุงนอน"
                                     local ownerStr = GetBaseOwnerNames(obj)
                                     table.insert(rawList, {
                                         Key = obj, Part = part, Category = "BaseOwner", Dist = dist,
-                                        Title = string.format("[เตียงนอน] เจ้าของ: %s", ownerStr),
+                                        Title = string.format("[%s] เจ้าของ: %s", label, ownerStr),
                                         CachedSub = "",
                                         Color = Color3.fromRGB(255, 155, 60)
+                                    })
+                                elseif TrapTypes[obj.Name] and Config.ESP_Traps then
+                                    table.insert(rawList, {
+                                        Key = obj, Part = part, Category = "Trap", Dist = dist,
+                                        Title = "[กับดัก/ป้อมปืน] " .. TrapTypes[obj.Name] .. GetHealthSuffix(obj),
+                                        CachedSub = "",
+                                        Color = Color3.fromRGB(255, 50, 120)
+                                    })
+                                elseif DoorTypes[obj.Name] and Config.ESP_Doors then
+                                    local lockTag = locked and "[ล็อก]" or "[ไม่ล็อก]"
+                                    local col = locked and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(110, 255, 140)
+                                    table.insert(rawList, {
+                                        Key = obj, Part = part, Category = "Door", Dist = dist,
+                                        Title = string.format("[%s] %s%s", DoorTypes[obj.Name], lockTag, GetHealthSuffix(obj)),
+                                        CachedSub = "",
+                                        Color = col
+                                    })
+                                elseif ElectricalTypes[obj.Name] and Config.ESP_Electrical then
+                                    table.insert(rawList, {
+                                        Key = obj, Part = part, Category = "Electrical", Dist = dist,
+                                        Title = "[" .. ElectricalTypes[obj.Name] .. "]" .. GetHealthSuffix(obj),
+                                        CachedSub = "",
+                                        Color = Color3.fromRGB(120, 235, 255)
                                     })
                                 elseif StorageTypes[obj.Name] and Config.ESP_Storage then
                                     if not (Config.ESP_OnlyUnlockedStorage and locked) then
@@ -1914,12 +2104,6 @@ task.spawn(function()
                                         Title = "[ถุงศพ BodyBag]",
                                         CachedSub = (dist <= 220) and BuildContainerItemsSummary(obj, dist) or "",
                                         Color = Color3.fromRGB(255, 230, 60)
-                                    })
-                                elseif TrapTypes[obj.Name] and Config.ESP_Traps then
-                                    table.insert(rawList, {
-                                        Key = obj, Part = part, Category = "Trap", Dist = dist,
-                                        Title = "[กับดัก! " .. obj.Name .. "]", CachedSub = "",
-                                        Color = Color3.fromRGB(255, 50, 120)
                                     })
                                 elseif (obj.Name == "Locked Crate" or obj.Name == "LockedCrate") and Config.ESP_LootCrates then
                                     table.insert(rawList, {
@@ -1991,6 +2175,7 @@ task.spawn(function()
                         and topChild.Name ~= "PlayerBuiltStructures"
                         and topChild.Name ~= "Decorations"
                         and topChild.Name ~= "Add-ons"
+                        and topChild.Name ~= "BoatSpawns"
                     then
                         for _, sub in ipairs(topChild:GetChildren()) do
                             if sub:IsA("Model") then
@@ -2148,9 +2333,7 @@ local function CreateESPItem(key, isPlayerOrBot)
         boxStroke.Thickness = 1.3
         boxStroke.Parent = container
     else
-        local dotCorner = Instance.new("UICorner")
-        dotCorner.CornerRadius = UDim.new(1, 0)
-        dotCorner.Parent = container
+        Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
     end
 
     local label = Instance.new("TextLabel")
@@ -2401,7 +2584,6 @@ function VectraUI:CreateWindow(opts)
     screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     screenGui.Parent = SafeGuiParent
 
-    -- Notification Container (มุมขวาล่าง)
     local notifHolder = Instance.new("Frame")
     notifHolder.Name = "Notifications"
     notifHolder.Size = UDim2.fromOffset(270, 300)
@@ -2480,7 +2662,6 @@ function VectraUI:CreateWindow(opts)
         end)
     end
 
-    -- ปุ่มย่อ-ขยายหน้าต่าง (รองรับมือถือ)
     local miniBtn = Instance.new("TextButton")
     miniBtn.Name = "MiniToggle"
     miniBtn.Size = UDim2.fromOffset(118, 34)
@@ -2511,7 +2692,6 @@ function VectraUI:CreateWindow(opts)
     miniLogo.Parent = miniBtn
     Instance.new("UICorner", miniLogo).CornerRadius = UDim.new(0, 5)
 
-    -- หน้าต่างหลัก (CanvasGroup สำหรับ Fade + Scale)
     local main = Instance.new("CanvasGroup")
     main.Name = "MainWindow"
     main.Size = UDim2.fromOffset(600, 400)
@@ -2547,7 +2727,6 @@ function VectraUI:CreateWindow(opts)
         track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
     end
 
-    -- พื้นหลังไล่เฉดดำ-เทา
     local bgFrame = Instance.new("Frame")
     bgFrame.Size = UDim2.fromScale(1, 1)
     bgFrame.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -2564,7 +2743,6 @@ function VectraUI:CreateWindow(opts)
         ColorSequenceKeypoint.new(1, THEME.BgBot),
     })
 
-    -- เส้นแสงด้านบน
     local topGlow = Instance.new("Frame")
     topGlow.Size = UDim2.new(0.55, 0, 0, 1)
     topGlow.Position = UDim2.new(0.5, 0, 0, 0)
@@ -2581,7 +2759,6 @@ function VectraUI:CreateWindow(opts)
         NumberSequenceKeypoint.new(1, 1),
     })
 
-    -- เลเยอร์เอฟเฟกต์ฝนตก
     local rainLayer = Instance.new("Frame")
     rainLayer.Name = "RainLayer"
     rainLayer.Size = UDim2.fromScale(1, 1)
@@ -2641,7 +2818,6 @@ function VectraUI:CreateWindow(opts)
         end
     end))
 
-    -- Top Bar (ลากย้ายหน้าต่างจากตรงนี้)
     local topBar = Instance.new("Frame")
     topBar.Size = UDim2.new(1, 0, 0, 44)
     topBar.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
@@ -2727,7 +2903,6 @@ function VectraUI:CreateWindow(opts)
         tween(closeBtn, TweenInfo.new(0.12), { BackgroundTransparency = 0.4 })
     end)
 
-    -- Body: Sidebar (ซ้าย) + Content (ขวา)
     local body = Instance.new("Frame")
     body.Size = UDim2.new(1, 0, 1, -44)
     body.Position = UDim2.fromOffset(0, 44)
@@ -2772,7 +2947,6 @@ function VectraUI:CreateWindow(opts)
     pageHolder.ZIndex = 4
     pageHolder.Parent = body
 
-    -- Window API + Open/Close Animation
     local Window = { Tabs = {}, ActiveTab = nil }
 
     local function setVisible(show)
@@ -2833,7 +3007,6 @@ function VectraUI:CreateWindow(opts)
         end
     end))
 
-    -- Tabs & Controls
     function Window:SelectTab(index)
         local target = self.Tabs[index]
         if not target then return end
@@ -2888,7 +3061,7 @@ function VectraUI:CreateWindow(opts)
         pagePad.PaddingRight = UDim.new(0, 14)
 
         local pageLayout = Instance.new("UIListLayout", page)
-        pageLayout.Padding = UDim.new(0, 8)
+        pageLayout.Padding = UDim.new(0, 7)
         pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
         local Tab = { Button = tabBtn, Page = page }
@@ -2912,6 +3085,35 @@ function VectraUI:CreateWindow(opts)
             st.Thickness = 1
             st.Transparency = 0.45
             return card
+        end
+
+        function Tab:AddSection(sectionTitle)
+            local sec = Instance.new("Frame")
+            sec.Size = UDim2.new(1, 0, 0, 22)
+            sec.BackgroundTransparency = 1
+            sec.ZIndex = 6
+            sec.Parent = page
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, -4, 1, 0)
+            lbl.Position = UDim2.fromOffset(2, 2)
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.GothamBold
+            lbl.Text = string.upper(tostring(sectionTitle or ""))
+            lbl.TextColor3 = THEME.TextMuted
+            lbl.TextSize = 10
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.ZIndex = 7
+            lbl.Parent = sec
+
+            local line = Instance.new("Frame")
+            line.Size = UDim2.new(1, 0, 0, 1)
+            line.Position = UDim2.new(0, 0, 1, -1)
+            line.BackgroundColor3 = THEME.Border
+            line.BackgroundTransparency = 0.55
+            line.BorderSizePixel = 0
+            line.ZIndex = 7
+            line.Parent = sec
         end
 
         function Tab:AddToggle(_, cfg)
@@ -3249,20 +3451,21 @@ function VectraUI:CreateWindow(opts)
 end
 
 -- ==============================================================================
--- [13] VECTRA HUB WINDOW & TABS
+-- [13] VECTRA HUB WINDOW & ORGANIZED TABS
 -- ==============================================================================
 local Window = VectraUI:CreateWindow({
     Title = "Vectra Hub",
-    SubTitle = "Anti-Admin + Auto-Loot Vacuum + Inspector",
+    SubTitle = "Crossbow Tuned + Motorcycle + Turret ESP",
     LogoId = "87284333971105",
     MinimizeKey = Enum.KeyCode.RightControl,
 })
 
 local Tabs = {
-    Combat = Window:AddTab({ Title = "Aimbot & เช็คของคน" }),
-    PlayerBaseESP = Window:AddTab({ Title = "ESP คน & ตู้ TC" }),
-    ResourceESP = Window:AddTab({ Title = "ดูดของ & แร่/หญ้า" }),
-    LootESP = Window:AddTab({ Title = "ESP กล่อง & ตั้งค่าลื่น" }),
+    Combat = Window:AddTab({ Title = "Aimbot & ต่อสู้" }),
+    PlayerBaseESP = Window:AddTab({ Title = "ESP คน & ฐานบ้าน" }),
+    VehicleLootESP = Window:AddTab({ Title = "ESP รถ & กล่อง" }),
+    FarmESP = Window:AddTab({ Title = "ฟาร์ม & ดูดของ" }),
+    Settings = Window:AddTab({ Title = "ตั้งค่า & ป้องกัน" }),
 }
 
 local function ReadToggleVal(val, toggleObj)
@@ -3271,10 +3474,14 @@ local function ReadToggleVal(val, toggleObj)
     return false
 end
 
--- TAB 1: PRO AIMBOT & TARGET INSPECTOR
+-- ------------------------------------------------------------------------------
+-- TAB 1: AIMBOT & ต่อสู้
+-- ------------------------------------------------------------------------------
+Tabs.Combat:AddSection("ล็อคเป้า (Aimbot & Crossbow Tuned)")
+
 local AimToggle = Tabs.Combat:AddToggle("AimToggle", {
     Title = "เปิดใช้งาน Aimbot ล็อคเป้า (ปุ่มลัด: X)",
-    Description = "ล็อคหัว/ตัวนิ่งสนิททั้งในคอมและมือถือ พร้อมคำนวณดักทางคนวิ่ง",
+    Description = "จูนดักทางและชดเชยวิถีตกเฉพาะ Crossbow อัตโนมัติ (Speed 230 / Gravity 45)",
     Default = false
 })
 AimToggle:OnChanged(function(val)
@@ -3282,8 +3489,8 @@ AimToggle:OnChanged(function(val)
 end)
 
 local TargetInvToggle = Tabs.Combat:AddToggle("TargetInvToggle", {
-    Title = "โชว์ของในตัวผู้เล่นที่ล็อคเป้า (Target Loadout & Armor HUD)",
-    Description = "ล็อคใครโชว์ปืนที่ถือ ของแต่งปืน อาวุธในตัวที่ตรวจพบ และชุดเกราะของคนนั้นทันที",
+    Title = "เช็คของในตัวเป้าหมายที่ล็อค (Target Inspector)",
+    Description = "แสดงอาวุธที่ถือ ของแต่ง อาวุธที่เคยพบ และเกราะ",
     Default = true
 })
 TargetInvToggle:OnChanged(function(val)
@@ -3294,7 +3501,7 @@ TargetInvToggle:OnChanged(function(val)
 end)
 
 local TargetPartDropdown = Tabs.Combat:AddDropdown("TargetPartDropdown", {
-    Title = "ส่วนที่ต้องการให้ Aimbot ล็อค (ปุ่มลัด: V)",
+    Title = "ส่วนที่ล็อคเป้า (ปุ่มลัด: V)",
     Values = { "Head", "Torso", "ClosestPart" },
     Default = "Head",
 })
@@ -3307,36 +3514,6 @@ local AimActDropdown = Tabs.Combat:AddDropdown("AimActDropdown", {
 })
 AimActDropdown:OnChanged(function(val) Config.AimActivationMode = val end)
 
-local FOVToggle = Tabs.Combat:AddToggle("FOVToggle", {
-    Title = "แสดงวงกลมระยะล็อค (FOV Circle)",
-    Default = false
-})
-FOVToggle:OnChanged(function(val)
-    Config.ShowFOV = ReadToggleVal(val, FOVToggle)
-    FOVCircleFrame.Visible = Config.ShowFOV
-end)
-
-local LineToggle = Tabs.Combat:AddToggle("LineToggle", {
-    Title = "แสดงเส้นชี้เป้าและจุดเขียวดักหน้า (Target Line)",
-    Default = false
-})
-LineToggle:OnChanged(function(val)
-    Config.ShowTargetLine = ReadToggleVal(val, LineToggle)
-    if not Config.ShowTargetLine then
-        PredictionDot.Visible = false
-        TargetLine.Visible = false
-    end
-end)
-
-local HUDToggle = Tabs.Combat:AddToggle("HUDToggle", {
-    Title = "แสดงแถบสถานะปุ่มลัดด้านบนจอ (Status HUD)",
-    Default = false
-})
-HUDToggle:OnChanged(function(val)
-    Config.ShowStatusHUD = ReadToggleVal(val, HUDToggle)
-    StatusHUD.Visible = Config.ShowStatusHUD
-end)
-
 Tabs.Combat:AddSlider("FOVRadiusSlider", {
     Title = "ขนาดวงกลม FOV (px)",
     Default = 150,
@@ -3347,7 +3524,7 @@ Tabs.Combat:AddSlider("FOVRadiusSlider", {
 })
 
 Tabs.Combat:AddSlider("SmoothnessSlider", {
-    Title = "ความไวในการล็อคตามคนวิ่ง (Aim Speed)",
+    Title = "ความไวการล็อคตามเป้า (Aim Speed)",
     Default = 0.50,
     Min = 0.10,
     Max = 0.95,
@@ -3355,14 +3532,16 @@ Tabs.Combat:AddSlider("SmoothnessSlider", {
     Callback = function(val) Config.AimSmoothness = val end
 })
 
+Tabs.Combat:AddSection("การดักทาง & เงื่อนไขเป้าหมาย")
+
 local PredictToggle = Tabs.Combat:AddToggle("PredictToggle", {
-    Title = "คำนวณดักหน้าเวลาคนวิ่งหนี (Velocity Prediction)",
+    Title = "คำนวณดักทางคนวิ่ง (Velocity Prediction)",
     Default = true
 })
 PredictToggle:OnChanged(function(val) Config.UsePrediction = ReadToggleVal(val, PredictToggle) end)
 
 Tabs.Combat:AddSlider("PredictionMultSlider", {
-    Title = "ตัวคูณระยะดักหน้าคนวิ่ง (Prediction Multiplier)",
+    Title = "ตัวคูณระยะดักหน้า (Prediction Multiplier)",
     Default = 1.05,
     Min = 0.50,
     Max = 2.00,
@@ -3371,19 +3550,60 @@ Tabs.Combat:AddSlider("PredictionMultSlider", {
 })
 
 local DropCompToggle = Tabs.Combat:AddToggle("DropCompToggle", {
-    Title = "ชดเชยวิถีกระสุนตกตามระยะทาง (Bullet Drop)",
+    Title = "ชดเชยกระสุน/ลูกธนูตก (Bullet Drop)",
     Default = true
 })
 DropCompToggle:OnChanged(function(val) Config.BulletDropCompensation = ReadToggleVal(val, DropCompToggle) end)
 
 local AirborneBodyToggle = Tabs.Combat:AddToggle("AirborneBodyToggle", {
-    Title = "สลับล็อคลำตัวอัตโนมัติเมื่อศัตรูกระโดด",
+    Title = "สลับล็อคลำตัวเมื่อศัตรูกระโดด",
     Default = true
 })
 AirborneBodyToggle:OnChanged(function(val) Config.AirborneBodyAim = ReadToggleVal(val, AirborneBodyToggle) end)
 
+local LockBotToggle = Tabs.Combat:AddToggle("LockBotToggle", {
+    Title = "ล็อคบอทนักวิทยาศาสตร์ (Scientists)",
+    Default = true
+})
+LockBotToggle:OnChanged(function(val) Config.LockScientists = ReadToggleVal(val, LockBotToggle) end)
+
+local WallCheckToggle = Tabs.Combat:AddToggle("WallCheckToggle", {
+    Title = "เช็กกำแพงกั้น (WallCheck)",
+    Default = false
+})
+WallCheckToggle:OnChanged(function(val) Config.WallCheck = ReadToggleVal(val, WallCheckToggle) end)
+
+local TeamCheckToggle = Tabs.Combat:AddToggle("TeamCheckToggle", {
+    Title = "ข้ามเพื่อนในทีม (TeamUI Check)",
+    Default = false
+})
+TeamCheckToggle:OnChanged(function(val) Config.TeamCheck = ReadToggleVal(val, TeamCheckToggle) end)
+
+Tabs.Combat:AddSection("การแสดงผล & ปืน")
+
+local FOVToggle = Tabs.Combat:AddToggle("FOVToggle", {
+    Title = "แสดงวงกลม FOV",
+    Default = false
+})
+FOVToggle:OnChanged(function(val)
+    Config.ShowFOV = ReadToggleVal(val, FOVToggle)
+    FOVCircleFrame.Visible = Config.ShowFOV
+end)
+
+local LineToggle = Tabs.Combat:AddToggle("LineToggle", {
+    Title = "แสดงเส้นชี้เป้าและจุดดักหน้า",
+    Default = false
+})
+LineToggle:OnChanged(function(val)
+    Config.ShowTargetLine = ReadToggleVal(val, LineToggle)
+    if not Config.ShowTargetLine then
+        PredictionDot.Visible = false
+        TargetLine.Visible = false
+    end
+end)
+
 local NoRecoilToggle = Tabs.Combat:AddToggle("NoRecoilToggle", {
-    Title = "เปิดใช้งานลดแรงดีดปืน (No Recoil)",
+    Title = "ลดแรงดีดปืน (No Recoil)",
     Default = false
 })
 NoRecoilToggle:OnChanged(function(val) Config.NoRecoilEnabled = ReadToggleVal(val, NoRecoilToggle) end)
@@ -3397,30 +3617,239 @@ Tabs.Combat:AddSlider("RecoilScaleSlider", {
     Callback = function(val) Config.RecoilScale = val end
 })
 
-local LockBotToggle = Tabs.Combat:AddToggle("LockBotToggle", {
-    Title = "ล็อคบอทนักวิทยาศาสตร์ด้วย (Lock Scientists)",
+-- ------------------------------------------------------------------------------
+-- TAB 2: ESP คน & ฐานบ้าน
+-- ------------------------------------------------------------------------------
+Tabs.PlayerBaseESP:AddSection("บุคคล & ศพ")
+
+local T_Players = Tabs.PlayerBaseESP:AddToggle("T_Players", {
+    Title = "ESP ผู้เล่นออนไลน์ (ชื่อ + เลือด + ปืน)",
+    Default = false
+})
+T_Players:OnChanged(function(val) Config.ESP_Players = ReadToggleVal(val, T_Players) end)
+
+local T_Scientists = Tabs.PlayerBaseESP:AddToggle("T_Scientists", {
+    Title = "ESP บอทนักวิทยาศาสตร์ (Scientist)",
+    Default = false
+})
+T_Scientists:OnChanged(function(val) Config.ESP_Scientists = ReadToggleVal(val, T_Scientists) end)
+
+local T_Sleepers = Tabs.PlayerBaseESP:AddToggle("T_Sleepers", {
+    Title = "ESP คนนอนออฟไลน์ (Sleeper)",
+    Default = false
+})
+T_Sleepers:OnChanged(function(val) Config.ESP_Sleepers = ReadToggleVal(val, T_Sleepers) end)
+
+local T_BodyBags = Tabs.PlayerBaseESP:AddToggle("T_BodyBags", {
+    Title = "ESP ถุงศพ (BodyBag)",
+    Default = false
+})
+T_BodyBags:OnChanged(function(val) Config.ESP_BodyBags = ReadToggleVal(val, T_BodyBags) end)
+
+Tabs.PlayerBaseESP:AddSection("โครงสร้าง & ระบบป้องกันฐาน")
+
+local T_TC = Tabs.PlayerBaseESP:AddToggle("T_TC", {
+    Title = "ESP ตู้ TC ฐานบ้าน (เจ้าของ + ของ)",
+    Default = false
+})
+T_TC:OnChanged(function(val) Config.ESP_TC = ReadToggleVal(val, T_TC) end)
+
+local T_BaseOwner = Tabs.PlayerBaseESP:AddToggle("T_BaseOwner", {
+    Title = "ESP เตียงนอน & ถุงนอน (Bed / Sleeping Bag)",
+    Default = false
+})
+T_BaseOwner:OnChanged(function(val) Config.ESP_BaseOwner = ReadToggleVal(val, T_BaseOwner) end)
+
+local T_Traps = Tabs.PlayerBaseESP:AddToggle("T_Traps", {
+    Title = "ESP กับดัก & ป้อมปืน (Shotgun / Flame / Auto Turret)",
+    Description = "รวม Auto Turret มาใหม่ไว้ในหัวข้อนี้แล้ว",
+    Default = false
+})
+T_Traps:OnChanged(function(val) Config.ESP_Traps = ReadToggleVal(val, T_Traps) end)
+
+local T_Doors = Tabs.PlayerBaseESP:AddToggle("T_Doors", {
+    Title = "ESP ประตูทุกชนิด (Door / Garage + สถานะล็อก)",
+    Default = false
+})
+T_Doors:OnChanged(function(val) Config.ESP_Doors = ReadToggleVal(val, T_Doors) end)
+
+local T_Electrical = Tabs.PlayerBaseESP:AddToggle("T_Electrical", {
+    Title = "ESP ระบบไฟ (Wind Turbine / Solar / Battery)",
+    Default = false
+})
+T_Electrical:OnChanged(function(val) Config.ESP_Electrical = ReadToggleVal(val, T_Electrical) end)
+
+Tabs.PlayerBaseESP:AddSlider("PlayerDistSlider", {
+    Title = "ระยะมองเห็นผู้เล่นและบอท (Studs)",
+    Default = 1200,
+    Min = 200,
+    Max = 3000,
+    Rounding = 0,
+    Callback = function(val) Config.PlayerRenderDistance = val end
+})
+
+-- ------------------------------------------------------------------------------
+-- TAB 3: ESP ยานพาหนะ & กล่องดรอป
+-- ------------------------------------------------------------------------------
+Tabs.VehicleLootESP:AddSection("ยานพาหนะ (Vehicles)")
+
+local T_Motorcycle = Tabs.VehicleLootESP:AddToggle("T_Motorcycle", {
+    Title = "ESP มอเตอร์ไซค์ (Motorcycle)",
+    Description = "แสดงตำแหน่งและเลือดมอเตอร์ไซค์อัปเดตใหม่",
+    Default = false
+})
+T_Motorcycle:OnChanged(function(val) Config.ESP_Motorcycle = ReadToggleVal(val, T_Motorcycle) end)
+
+local T_Boats = Tabs.VehicleLootESP:AddToggle("T_Boats", {
+    Title = "ESP เรือ (Boat / Escape Boat)",
+    Default = false
+})
+T_Boats:OnChanged(function(val) Config.ESP_Boats = ReadToggleVal(val, T_Boats) end)
+
+Tabs.VehicleLootESP:AddSection("กล่องดรอป & ถัง")
+
+local T_MilitaryCrates = Tabs.VehicleLootESP:AddToggle("T_MilitaryCrates", {
+    Title = "ESP กล่องทหาร (Military Crate)",
+    Default = false
+})
+T_MilitaryCrates:OnChanged(function(val) Config.ESP_MilitaryCrates = ReadToggleVal(val, T_MilitaryCrates) end)
+
+local T_LootCrates = Tabs.VehicleLootESP:AddToggle("T_LootCrates", {
+    Title = "ESP กล่องดรอป & แอร์ดรอป (Crate / Heli / Locked)",
+    Default = false
+})
+T_LootCrates:OnChanged(function(val) Config.ESP_LootCrates = ReadToggleVal(val, T_LootCrates) end)
+
+local T_Barrels = Tabs.VehicleLootESP:AddToggle("T_Barrels", {
+    Title = "ESP ถังเหล็ก (Barrel)",
+    Default = false
+})
+T_Barrels:OnChanged(function(val) Config.ESP_Barrels = ReadToggleVal(val, T_Barrels) end)
+
+local T_FuelBarrels = Tabs.VehicleLootESP:AddToggle("T_FuelBarrels", {
+    Title = "ESP ถังแก๊ส / น้ำมัน (Fuel Barrel)",
+    Default = false
+})
+T_FuelBarrels:OnChanged(function(val) Config.ESP_FuelBarrels = ReadToggleVal(val, T_FuelBarrels) end)
+
+local T_Dropped = Tabs.VehicleLootESP:AddToggle("T_Dropped", {
+    Title = "ESP ของและอาวุธที่ดรอปบนพื้น",
+    Default = false
+})
+T_Dropped:OnChanged(function(val) Config.ESP_DroppedItems = ReadToggleVal(val, T_Dropped) end)
+
+Tabs.VehicleLootESP:AddSection("กล่องเก็บของในบ้าน & เช็คของ")
+
+local T_Storage = Tabs.VehicleLootESP:AddToggle("T_Storage", {
+    Title = "ESP กล่อง, เตาเผา, โต๊ะ, ตู้ขายของ & Recycler",
+    Description = "รวม Small Wooden Box, Electric Furnace, Mixing Table, Vending",
+    Default = false
+})
+T_Storage:OnChanged(function(val) Config.ESP_Storage = ReadToggleVal(val, T_Storage) end)
+
+local T_UnlockedOnly = Tabs.VehicleLootESP:AddToggle("T_UnlockedOnly", {
+    Title = "กรองเฉพาะกล่องบ้านที่ไม่ได้ล็อก",
+    Default = false
+})
+T_UnlockedOnly:OnChanged(function(val) Config.ESP_OnlyUnlockedStorage = ReadToggleVal(val, T_UnlockedOnly) end)
+
+local T_ShowContents = Tabs.VehicleLootESP:AddToggle("T_ShowContents", {
+    Title = "แสดงรายชื่อของข้างในกล่อง & ตู้ TC",
     Default = true
 })
-LockBotToggle:OnChanged(function(val)
-    Config.LockScientists = ReadToggleVal(val, LockBotToggle)
-end)
+T_ShowContents:OnChanged(function(val) Config.ShowCrateContents = ReadToggleVal(val, T_ShowContents) end)
 
-local WallCheckToggle = Tabs.Combat:AddToggle("WallCheckToggle", {
-    Title = "เช็กกำแพงกั้น (SolidHit WallCheck)",
+local T_AutoFetchStorage = Tabs.VehicleLootESP:AddToggle("T_AutoFetchStorage", {
+    Title = "ซิงค์ดูของในกล่องระยะใกล้อัตโนมัติ",
     Default = false
 })
-WallCheckToggle:OnChanged(function(val) Config.WallCheck = ReadToggleVal(val, WallCheckToggle) end)
+T_AutoFetchStorage:OnChanged(function(val) Config.AutoFetchStorage = ReadToggleVal(val, T_AutoFetchStorage) end)
 
-local TeamCheckToggle = Tabs.Combat:AddToggle("TeamCheckToggle", {
-    Title = "ข้ามเพื่อนในปาร์ตี้ (TeamUI Check)",
+-- ------------------------------------------------------------------------------
+-- TAB 4: ฟาร์ม, ดูดของ & แร่/สัตว์
+-- ------------------------------------------------------------------------------
+Tabs.FarmESP:AddSection("ดูดของอัตโนมัติ (Auto-Loot Vacuum)")
+
+local AutoPickupToggle = Tabs.FarmESP:AddToggle("AutoPickupToggle", {
+    Title = "ดูดของตกพื้น & ผืนหญ้ารอบตัว",
     Default = false
 })
-TeamCheckToggle:OnChanged(function(val) Config.TeamCheck = ReadToggleVal(val, TeamCheckToggle) end)
+AutoPickupToggle:OnChanged(function(val) Config.AutoPickupEnabled = ReadToggleVal(val, AutoPickupToggle) end)
 
--- TAB 2: ANTI-ADMIN, FULLBRIGHT & ESP ผู้เล่น / ตู้ TC / เตียง / กับดัก
-local AntiAdminToggle = Tabs.PlayerBaseESP:AddToggle("AntiAdminToggle", {
-    Title = "ป้องกันแอดมิน: เตะออก/หนีทันที (Anti-Admin)",
-    Description = "ตรวจจับแอดมิน WaveScripts และ mkrejd ตลอดเวลา",
+local AutoLootOpenToggle = Tabs.FarmESP:AddToggle("AutoLootOpenToggle", {
+    Title = "ดูดของในกล่อง/ถุงศพทันทีที่กดเปิด",
+    Default = false
+})
+AutoLootOpenToggle:OnChanged(function(val) Config.AutoLootOpenContainer = ReadToggleVal(val, AutoLootOpenToggle) end)
+
+local AutoLootNearbyToggle = Tabs.FarmESP:AddToggle("AutoLootNearbyToggle", {
+    Title = "ดูดของจากกล่อง & ถุงศพรอบตัว (Remote)",
+    Default = false
+})
+AutoLootNearbyToggle:OnChanged(function(val) Config.AutoLootNearbyContainers = ReadToggleVal(val, AutoLootNearbyToggle) end)
+
+local LootFilterDropdown = Tabs.FarmESP:AddDropdown("LootFilterDropdown", {
+    Title = "โหมดคัดกรองของที่จะดูด",
+    Values = { "All", "Valuables" },
+    Default = "All",
+})
+LootFilterDropdown:OnChanged(function(val) Config.LootFilterMode = val end)
+
+Tabs.FarmESP:AddSlider("PickupRangeSlider", {
+    Title = "ระยะดูดของรอบตัว (Studs)",
+    Default = 14,
+    Min = 5,
+    Max = 22,
+    Rounding = 0,
+    Callback = function(val) Config.AutoPickupRange = val end
+})
+
+Tabs.FarmESP:AddSection("แร่, ธรรมชาติ & สัตว์")
+
+local AutoSparkToggle = Tabs.FarmESP:AddToggle("AutoSparkToggle", {
+    Title = "หันกล้องตีจุด Spark ของแร่อัตโนมัติ",
+    Default = false
+})
+AutoSparkToggle:OnChanged(function(val) Config.AutoSparkEnabled = ReadToggleVal(val, AutoSparkToggle) end)
+
+local T_Stone = Tabs.FarmESP:AddToggle("T_Stone", {
+    Title = "ESP แร่หิน (Stone Ore)",
+    Default = false
+})
+T_Stone:OnChanged(function(val) Config.ESP_StoneOre = ReadToggleVal(val, T_Stone) end)
+
+local T_Metal = Tabs.FarmESP:AddToggle("T_Metal", {
+    Title = "ESP แร่เหล็ก (Metal Ore)",
+    Default = false
+})
+T_Metal:OnChanged(function(val) Config.ESP_MetalOre = ReadToggleVal(val, T_Metal) end)
+
+local T_Sulfur = Tabs.FarmESP:AddToggle("T_Sulfur", {
+    Title = "ESP แร่กำมะถัน (Sulfur Ore)",
+    Default = false
+})
+T_Sulfur:OnChanged(function(val) Config.ESP_SulfurOre = ReadToggleVal(val, T_Sulfur) end)
+
+local T_GrassCloth = Tabs.FarmESP:AddToggle("T_GrassCloth", {
+    Title = "ESP ผืนหญ้า / ต้นผ้า & ของป่า",
+    Default = false
+})
+T_GrassCloth:OnChanged(function(val) Config.ESP_GrassCloth = ReadToggleVal(val, T_GrassCloth) end)
+
+local T_Animals = Tabs.FarmESP:AddToggle("T_Animals", {
+    Title = "ESP สัตว์ป่า (หมี / หมาป่า / หมูป่า)",
+    Default = false
+})
+T_Animals:OnChanged(function(val) Config.ESP_Animals = ReadToggleVal(val, T_Animals) end)
+
+-- ------------------------------------------------------------------------------
+-- TAB 5: ตั้งค่า, ภาพ & ป้องกันแอดมิน
+-- ------------------------------------------------------------------------------
+Tabs.Settings:AddSection("ป้องกันแอดมิน (Anti-Admin)")
+
+local AntiAdminToggle = Tabs.Settings:AddToggle("AntiAdminToggle", {
+    Title = "เตะออก/หนีทันทีเมื่อเจอแอดมิน",
+    Description = "ตรวจจับ WaveScripts และ mkrejd ตลอดเวลา",
     Default = true
 })
 AntiAdminToggle:OnChanged(function(val)
@@ -3430,7 +3859,7 @@ AntiAdminToggle:OnChanged(function(val)
     end
 end)
 
-local AntiAdminModeDropdown = Tabs.PlayerBaseESP:AddDropdown("AntiAdminModeDropdown", {
+local AntiAdminModeDropdown = Tabs.Settings:AddDropdown("AntiAdminModeDropdown", {
     Title = "รูปแบบการหนีเมื่อเจอแอดมิน",
     Values = { "Kick", "ServerHop" },
     Default = "Kick",
@@ -3439,9 +3868,10 @@ AntiAdminModeDropdown:OnChanged(function(val)
     Config.AntiAdminAction = val
 end)
 
-local FullbrightToggle = Tabs.PlayerBaseESP:AddToggle("FullbrightToggle", {
+Tabs.Settings:AddSection("ภาพ & แสง (Visuals)")
+
+local FullbrightToggle = Tabs.Settings:AddToggle("FullbrightToggle", {
     Title = "เปิดใช้งาน Fullbright & ตัดหมอก (ปุ่มลัด: B)",
-    Description = "สว่างเหมือนกลางวันและบล็อกรีโมท TimeService.SetAmbient",
     Default = false
 })
 FullbrightToggle:OnChanged(function(val)
@@ -3449,8 +3879,8 @@ FullbrightToggle:OnChanged(function(val)
     ApplyFullbrightState(Config.FullbrightEnabled)
 end)
 
-Tabs.PlayerBaseESP:AddSlider("FullbrightLevelSlider", {
-    Title = "ระดับความสว่างของแมพ (Brightness)",
+Tabs.Settings:AddSlider("FullbrightLevelSlider", {
+    Title = "ระดับความสว่าง (Brightness)",
     Default = 2.5,
     Min = 1.0,
     Max = 5.0,
@@ -3461,109 +3891,8 @@ Tabs.PlayerBaseESP:AddSlider("FullbrightLevelSlider", {
     end
 })
 
-local T_Players = Tabs.PlayerBaseESP:AddToggle("T_Players", {
-    Title = "ESP ผู้เล่นออนไลน์ (ชื่อ + เลือด + ปืนที่ถือ)",
-    Default = false
-})
-T_Players:OnChanged(function(val) Config.ESP_Players = ReadToggleVal(val, T_Players) end)
-
-local T_TC = Tabs.PlayerBaseESP:AddToggle("T_TC", {
-    Title = "ESP ตู้ TC / ตู้ฐานบ้าน (เจ้าของ + ของข้างใน)",
-    Default = false
-})
-T_TC:OnChanged(function(val) Config.ESP_TC = ReadToggleVal(val, T_TC) end)
-
-local T_BaseOwner = Tabs.PlayerBaseESP:AddToggle("T_BaseOwner", {
-    Title = "ESP เตียงนอนผู้เล่น (Sleeping Bag)",
-    Default = false
-})
-T_BaseOwner:OnChanged(function(val) Config.ESP_BaseOwner = ReadToggleVal(val, T_BaseOwner) end)
-
-local T_Scientists = Tabs.PlayerBaseESP:AddToggle("T_Scientists", {
-    Title = "ESP บอทนักวิทยาศาสตร์ (Scientist)",
-    Default = false
-})
-T_Scientists:OnChanged(function(val) Config.ESP_Scientists = ReadToggleVal(val, T_Scientists) end)
-
-local T_Sleepers = Tabs.PlayerBaseESP:AddToggle("T_Sleepers", {
-    Title = "ESP คนนอนออฟไลน์ (Sleeper + เช็คของ)",
-    Default = false
-})
-T_Sleepers:OnChanged(function(val) Config.ESP_Sleepers = ReadToggleVal(val, T_Sleepers) end)
-
-local T_BodyBags = Tabs.PlayerBaseESP:AddToggle("T_BodyBags", {
-    Title = "ESP ถุงศพคนตาย (BodyBag + เช็คของ)",
-    Default = false
-})
-T_BodyBags:OnChanged(function(val) Config.ESP_BodyBags = ReadToggleVal(val, T_BodyBags) end)
-
-local T_Traps = Tabs.PlayerBaseESP:AddToggle("T_Traps", {
-    Title = "ESP กับดักในบ้าน (Shotgun Trap / Flame Turret)",
-    Default = false
-})
-T_Traps:OnChanged(function(val) Config.ESP_Traps = ReadToggleVal(val, T_Traps) end)
-
-Tabs.PlayerBaseESP:AddSlider("PlayerDistSlider", {
-    Title = "ระยะมองเห็นผู้เล่นและบอทสูงสุด (Studs)",
-    Default = 1200,
-    Min = 200,
-    Max = 3000,
-    Rounding = 0,
-    Callback = function(val) Config.PlayerRenderDistance = val end
-})
-
--- TAB 3: AUTO-LOOT VACUUM (ดูดของ), AUTO SPARK & ESP แร่ + ผืนหญ้า
-local AutoPickupToggle = Tabs.ResourceESP:AddToggle("AutoPickupToggle", {
-    Title = "ดูดของตกพื้น & ผืนหญ้ารอบตัวอัตโนมัติ",
-    Description = "ดูดไอเทมดรอปบนพื้น ผืนหญ้า/ต้นผ้า เห็ด และแอปเปิ้ลรอบตัว",
-    Default = false
-})
-AutoPickupToggle:OnChanged(function(val) Config.AutoPickupEnabled = ReadToggleVal(val, AutoPickupToggle) end)
-
-local AutoLootOpenToggle = Tabs.ResourceESP:AddToggle("AutoLootOpenToggle", {
-    Title = "ดูดของในกล่อง/ถุงศพทันทีที่กดเปิด",
-    Description = "กดเปิดกล่อง ถุงศพ หรือเตาเผาแล้วกวาดของเข้าตัวอัตโนมัติ",
-    Default = false
-})
-AutoLootOpenToggle:OnChanged(function(val) Config.AutoLootOpenContainer = ReadToggleVal(val, AutoLootOpenToggle) end)
-
-local AutoLootNearbyToggle = Tabs.ResourceESP:AddToggle("AutoLootNearbyToggle", {
-    Title = "ดูดของจากกล่อง & ถุงศพรอบตัว (Remote Vacuum)",
-    Description = "เดินผ่านกล่องดรอป กล่องไม่ล็อก หรือถุงศพแล้วดึงของอัตโนมัติ",
-    Default = false
-})
-AutoLootNearbyToggle:OnChanged(function(val) Config.AutoLootNearbyContainers = ReadToggleVal(val, AutoLootNearbyToggle) end)
-
-local LootFilterDropdown = Tabs.ResourceESP:AddDropdown("LootFilterDropdown", {
-    Title = "โหมดคัดกรองของที่จะดูด (Loot Filter)",
-    Values = { "All", "Valuables" },
-    Default = "All",
-})
-LootFilterDropdown:OnChanged(function(val) Config.LootFilterMode = val end)
-
-Tabs.ResourceESP:AddSlider("PickupRangeSlider", {
-    Title = "ระยะดูดของรอบตัวอัตโนมัติ (Studs)",
-    Default = 14,
-    Min = 5,
-    Max = 22,
-    Rounding = 0,
-    Callback = function(val) Config.AutoPickupRange = val end
-})
-
-local AutoSparkToggle = Tabs.ResourceESP:AddToggle("AutoSparkToggle", {
-    Title = "หันกล้องตีจุด Spark ของแร่อัตโนมัติ",
-    Default = false
-})
-AutoSparkToggle:OnChanged(function(val) Config.AutoSparkEnabled = ReadToggleVal(val, AutoSparkToggle) end)
-
-local T_GrassCloth = Tabs.ResourceESP:AddToggle("T_GrassCloth", {
-    Title = "ESP ผืนหญ้า / ต้นผ้า & ของป่า",
-    Default = false
-})
-T_GrassCloth:OnChanged(function(val) Config.ESP_GrassCloth = ReadToggleVal(val, T_GrassCloth) end)
-
-local T_HideGrass = Tabs.ResourceESP:AddToggle("T_HideGrass", {
-    Title = "ซ่อนหญ้า 3D บนพื้นแมพ (Remove Grass)",
+local T_HideGrass = Tabs.Settings:AddToggle("T_HideGrass", {
+    Title = "ซ่อนหญ้า 3D บนพื้นแมพ",
     Default = false
 })
 T_HideGrass:OnChanged(function(val)
@@ -3571,81 +3900,19 @@ T_HideGrass:OnChanged(function(val)
     ApplyTerrainGrassState(Config.HideTerrainGrass)
 end)
 
-local T_Stone = Tabs.ResourceESP:AddToggle("T_Stone", {
-    Title = "ESP แร่หิน (Stone Ore)",
+local HUDToggle = Tabs.Settings:AddToggle("HUDToggle", {
+    Title = "แสดงแถบสถานะปุ่มลัดด้านบนจอ",
     Default = false
 })
-T_Stone:OnChanged(function(val) Config.ESP_StoneOre = ReadToggleVal(val, T_Stone) end)
+HUDToggle:OnChanged(function(val)
+    Config.ShowStatusHUD = ReadToggleVal(val, HUDToggle)
+    StatusHUD.Visible = Config.ShowStatusHUD
+end)
 
-local T_Metal = Tabs.ResourceESP:AddToggle("T_Metal", {
-    Title = "ESP แร่เหล็ก (Metal Ore)",
-    Default = false
-})
-T_Metal:OnChanged(function(val) Config.ESP_MetalOre = ReadToggleVal(val, T_Metal) end)
+Tabs.Settings:AddSection("ปรับความลื่น (Performance)")
 
-local T_Sulfur = Tabs.ResourceESP:AddToggle("T_Sulfur", {
-    Title = "ESP แร่กำมะถัน (Sulfur Ore)",
-    Default = false
-})
-T_Sulfur:OnChanged(function(val) Config.ESP_SulfurOre = ReadToggleVal(val, T_Sulfur) end)
-
--- TAB 4: CRATE INSPECTOR, ESP กล่อง & ตั้งค่าความลื่น (ANTI-LAG)
-local T_ShowContents = Tabs.LootESP:AddToggle("T_ShowContents", {
-    Title = "แสดงรายชื่อไอเทมข้างในกล่อง & ตู้ TC",
-    Default = true
-})
-T_ShowContents:OnChanged(function(val) Config.ShowCrateContents = ReadToggleVal(val, T_ShowContents) end)
-
-local T_AutoFetchStorage = Tabs.LootESP:AddToggle("T_AutoFetchStorage", {
-    Title = "ซิงค์ดูของในกล่องระยะใกล้อัตโนมัติ",
-    Default = false
-})
-T_AutoFetchStorage:OnChanged(function(val) Config.AutoFetchStorage = ReadToggleVal(val, T_AutoFetchStorage) end)
-
-local T_Storage = Tabs.LootESP:AddToggle("T_Storage", {
-    Title = "ESP กล่องเก็บของในบ้าน & เตาเผา",
-    Default = false
-})
-T_Storage:OnChanged(function(val) Config.ESP_Storage = ReadToggleVal(val, T_Storage) end)
-
-local T_UnlockedOnly = Tabs.LootESP:AddToggle("T_UnlockedOnly", {
-    Title = "กรองเฉพาะกล่องบ้านที่ไม่ได้ล็อก",
-    Default = false
-})
-T_UnlockedOnly:OnChanged(function(val) Config.ESP_OnlyUnlockedStorage = ReadToggleVal(val, T_UnlockedOnly) end)
-
-local T_MilitaryCrates = Tabs.LootESP:AddToggle("T_MilitaryCrates", {
-    Title = "ESP กล่องทหาร (Military Crate)",
-    Default = false
-})
-T_MilitaryCrates:OnChanged(function(val) Config.ESP_MilitaryCrates = ReadToggleVal(val, T_MilitaryCrates) end)
-
-local T_LootCrates = Tabs.LootESP:AddToggle("T_LootCrates", {
-    Title = "ESP กล่องดรอป & แอร์ดรอป (Crate / Supply Drop)",
-    Default = false
-})
-T_LootCrates:OnChanged(function(val) Config.ESP_LootCrates = ReadToggleVal(val, T_LootCrates) end)
-
-local T_Barrels = Tabs.LootESP:AddToggle("T_Barrels", {
-    Title = "ESP ถังเหล็ก (Barrel)",
-    Default = false
-})
-T_Barrels:OnChanged(function(val) Config.ESP_Barrels = ReadToggleVal(val, T_Barrels) end)
-
-local T_FuelBarrels = Tabs.LootESP:AddToggle("T_FuelBarrels", {
-    Title = "ESP ถังแก๊ส / ถังน้ำมัน (Fuel Barrel)",
-    Default = false
-})
-T_FuelBarrels:OnChanged(function(val) Config.ESP_FuelBarrels = ReadToggleVal(val, T_FuelBarrels) end)
-
-local T_Dropped = Tabs.LootESP:AddToggle("T_Dropped", {
-    Title = "ESP ของและอาวุธที่ดรอปบนพื้น",
-    Default = false
-})
-T_Dropped:OnChanged(function(val) Config.ESP_DroppedItems = ReadToggleVal(val, T_Dropped) end)
-
-Tabs.LootESP:AddSlider("MaxESPCountSlider", {
-    Title = "จำกัดจำนวนป้าย ESP สูงสุดบนจอ (แก้แล็ค)",
+Tabs.Settings:AddSlider("MaxESPCountSlider", {
+    Title = "จำกัดจำนวนป้าย ESP สูงสุดบนจอ",
     Default = 45,
     Min = 15,
     Max = 120,
@@ -3653,8 +3920,8 @@ Tabs.LootESP:AddSlider("MaxESPCountSlider", {
     Callback = function(val) Config.MaxWorldESPCount = val end
 })
 
-Tabs.LootESP:AddSlider("WorldDistSlider", {
-    Title = "ระยะมองเห็นกล่อง ถัง และสิ่งของ (Studs)",
+Tabs.Settings:AddSlider("WorldDistSlider", {
+    Title = "ระยะมองเห็น ESP วัตถุและรถ (Studs)",
     Default = 650,
     Min = 100,
     Max = 2000,
